@@ -1,4 +1,9 @@
 # Author: Cameron Goit & Tel Duke
+"""
+Genetic algorithm that evolves the starting weights (genome) of LinearQAgent.
+Baldwinian: agents can learn during their lifetime, but only their STARTING weights
+are passed on to children. Learned weights are thrown away when the agent dies.
+"""
 import random
 import numpy as np
 from gridworld import GridWorld
@@ -20,6 +25,16 @@ def evaluate(genome, world_seed, lifespan, learn=True, rng=None):
     rewards = agent.live(world, lifespan, learn=learn)
     return sum(rewards), agent.weights
 
+def evaluate_on_grids(genome, world_seeds, lifespan, learn=True, rng=None):
+    """
+    Run one lifetime on each grid and average, so one lucky/unlucky grid doesn't decide fitness.
+    Returns (mean fitness, mean of the learned weights)
+    """
+    results = [evaluate(genome, world_seed, lifespan, learn=learn, rng=rng) for world_seed in world_seeds]
+    fitness = np.mean([f for f, _ in results])
+    weights = np.mean([w for _, w in results], axis=0)
+    return fitness, weights
+
 def tournament_select(population, fitnesses, tournament_size, rng):
     """Pick the fittest of a few genomes"""
     contestants = rng.choice(len(population), size=tournament_size, replace=False)
@@ -32,14 +47,17 @@ def crossover(parent1, parent2, rng):
     return np.where(mask, parent1, parent2)
 
 def mutate(genome, mutation_rate, mutation_size, rng):
+    """Add small random noise to each weight with probability mutation_rate"""
     mask = rng.random(GENOME_SHAPE) < mutation_rate
     noise = rng.normal(0, mutation_size, GENOME_SHAPE)
     return genome + mask * noise
 
 def run_ga(generations=20, population_size=30, lifespan=2000, learn=True,
-           tournament_size=3, mutation_rate=0.1, mutation_size=0.1, elites=2, seed=0):
+           tournament_size=3, mutation_rate=0.1, mutation_size=0.1, elites=2, seed=0,
+           grids_per_genome=3, verbose=True):
     """
     Evolve a population. If learn param is false, agents never learn (the "GA alone" control)
+    Each genome is tested on grids_per_genome different grids and its fitness is the average
     Returns a dict of lists (one entry per generation)
     """
     rng = np.random.default_rng(seed)
@@ -49,13 +67,13 @@ def run_ga(generations=20, population_size=30, lifespan=2000, learn=True,
                'mean_genome': [], 'mean_learned_weights': []}
 
     for gen in range(generations):
-        # every agent in a generation lives in the same sequence of grids, do fitness is comparable
-        world_seed = seed * 100_000 + gen
+        # every agent in a generation lives in the same grids, so fitness is comparable
+        world_seeds = [seed * 100_000 + gen * 10 + k for k in range(grids_per_genome)]
 
         fitnesses, learned_weights, innate_fitnesses = [], [], []
         for genome in population:
-            fitness, final_weights = evaluate(genome, world_seed, lifespan, learn=learn, rng=rng)
-            innate, _ = evaluate(genome, world_seed, lifespan, learn=False, rng=rng)
+            fitness, final_weights = evaluate_on_grids(genome, world_seeds, lifespan, learn=learn, rng=rng)
+            innate, _ = evaluate_on_grids(genome, world_seeds, lifespan, learn=False, rng=rng)
             fitnesses.append(fitness)
             learned_weights.append(final_weights)
             innate_fitnesses.append(innate)
@@ -65,8 +83,9 @@ def run_ga(generations=20, population_size=30, lifespan=2000, learn=True,
         history['mean_innate_fitness'].append(np.mean(innate_fitnesses))
         history['mean_genome'].append(np.mean(population, axis=0))
         history['mean_learned_weights'].append(np.mean(learned_weights, axis=0))
-        print(f'gen {gen:3d}: best {max(fitnesses):5.0f}    mean {np.mean(fitnesses):7.1f}  '
-              f'mean innate (no learning) {np.mean(innate_fitnesses):7.1f}')
+        if verbose:
+            print(f'gen {gen:3d}: best {max(fitnesses):5.0f}    mean {np.mean(fitnesses):7.1f}  '
+                  f'mean innate (no learning) {np.mean(innate_fitnesses):7.1f}')
 
         # next generation: keep the best few unchanged, breed the rest from their STARTING weights
         ranked = np.argsort(fitnesses)[::-1]
@@ -83,27 +102,3 @@ def run_ga(generations=20, population_size=30, lifespan=2000, learn=True,
 if __name__ == '__main__':
     history = run_ga(generations=20)
     np.save('ga_history.npy', history, allow_pickle=True)
-
-# First tests
-"""
-if __name__ == '__main__':
-    rng = np.random.default_rng(0)
-
-    # crossover of an all-1 parent and an all-(-1) parent should be roughly half of each
-    child = crossover(np.ones(GENOME_SHAPE), -np.ones(GENOME_SHAPE), rng)
-    print('crossover: fraction from parent 1 =', (child == 1).mean())
-
-    # mutation: about 10% of the 52 weights should change
-    mutated = mutate(np.zeros(GENOME_SHAPE), 0.1, 0.1, rng)
-    print('mutate: weights changed =', (mutated != 0).sum(), 'of', mutated.size)
-
-    # tournament: genmoes 0..9 with fitness 0..9 -- winners should average well above 4.5
-    population = [np.full(GENOME_SHAPE, i) for i in range(10)]
-    wins = [tournament_select(population, list(range(10)), 3, rng)[0, 0] for _ in range(1000)]
-    print('tournament: average winner =', np.mean(wins), '(a random pick would average 4.5)')
-
-    # evaluate: the same genome and seeds should giv ethe same fitness both times
-    f1, _ = evaluate(np.zeros(GENOME_SHAPE), 7, 2000, rng=np.random.default_rng(0))
-    f2, _ = evaluate(np.zeros(GENOME_SHAPE), 7, 2000, rng=np.random.default_rng(0))
-    print('evaluate: fitness', f1, '| repeated:', f2)
-"""

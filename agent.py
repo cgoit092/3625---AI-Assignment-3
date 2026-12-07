@@ -1,4 +1,8 @@
 # Author: Cameron Goit (cgoit092@mtroyal.ca) & Tel Duke
+"""
+Linear Q-learning agent. Its weight matrix (actions x sensory features) is the genome
+the GA evolves. Run this file to see a single agent learn from all-zero weights.
+"""
 
 import numpy as np
 import random
@@ -100,11 +104,3 @@ if __name__ == '__main__':
     plt.title('Linear Q-learning agent, starting from all-zero weights')
     plt.savefig('learning_curve.png', dpi=120)
     plt.show()
-
-# first test used to test state_to_features, prints one state
-# if __name__ == '__main__':
-#    world = GridWorld(size=5, state_includes_location=False, state_includes_sensory=True)
-#    state = world.reset()
-#    print(state)
-#    print(state_to_features(state))
-
